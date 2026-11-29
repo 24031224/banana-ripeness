@@ -57,8 +57,10 @@ duplicados:
 balance:
   semilla: 42
   # Máximo de imágenes por (clase, fuente) en cada rol; null = sin recorte.
+  # 300 en calibración: bananaID aporta ~456 comestibles y ~356 no comestibles pero solo
+  # ~324 inmaduros; sin tope, Comestible (bananaID + Kaggle) pasaría de 2:1 frente a Inmaduro.
   max_por_clase_fuente:
-    calibracion: null
+    calibracion: 300
     prueba: null
     prueba_dificil: null
 
@@ -73,18 +75,44 @@ revision:
   columnas: 10
   max_por_hoja: 200
 
-# Orden importa: las fuentes de calibración van primero para que, si una imagen de prueba
-# es casi idéntica a una de calibración, se descarte la de PRUEBA (evita fuga de datos).
+# Las fuentes de calibración se procesan primero (el script las ordena por rol): si una imagen
+# de prueba es casi idéntica a una de calibración, se descarta la de PRUEBA (evita fuga de datos).
+#
+# Reparto acordado por el equipo:
+#   calibración → bananaID (sin Ambon ni Half_Ripe) + Kaggle completo (train y test)
+#   prueba      → Mendeley Annotated + Roboflow 4nbk9 (unripe y overripe)
+#   difícil     → Roboflow 4nbk9 (ripe y rotten)
 fuentes:
   - nombre: bananaid
     carpeta: "bananaid/Banana Ripeness Classification Dataset"
     formato: carpetas
     rol: calibracion
+    # Decisión del equipo (docs/datasets.md): Half_Ripe no se usa (mezcla verdes y amarillos)
+    # y se excluye la variedad Ambon, que madura sin ponerse amarilla.
+    excluir_patrones:
+      - "ambon_*"
     clases:
       Unripe: inmaduro
-      Half_Ripe: inmaduro        # decisión del equipo (docs/datasets.md)
       Ripe: comestible
       Overripe: no_comestible    # decisión del equipo (docs/datasets.md)
+
+  # Kaggle completo (train + test, solo fotos originales) va a calibración: decisión del equipo.
+  # Por eso su carpeta test ya NO es prueba (misma fuente que la calibración, regla 2).
+  - nombre: kaggletrain
+    carpeta: "fruit_ripeness_dataset/archive (1)/dataset/train"
+    formato: carpetas
+    rol: calibracion
+    clases:
+      freshbanana: comestible
+      rottenbanana: no_comestible
+
+  - nombre: kaggletest
+    carpeta: "fruit_ripeness_dataset/archive (1)/dataset/test"
+    formato: carpetas
+    rol: calibracion
+    clases:
+      freshbanana: comestible
+      rottenbanana: no_comestible
 
   - nombre: annotated
     carpeta: "annotated_banana_ripeness_stage/BANANA_DATASET75"
@@ -99,14 +127,6 @@ fuentes:
       - "overripe_250.*"         # el nombre dice overripe pero la etiqueta es 1 (ripe)
       - "overripe_251.*"
       - "overripe_252.*"
-
-  - nombre: kaggle
-    carpeta: "fruit_ripeness_dataset/archive (1)/dataset/test"
-    formato: carpetas
-    rol: prueba
-    clases:
-      freshbanana: comestible
-      rottenbanana: no_comestible
 
   - nombre: rf4nbk9
     carpeta: "banana_ripeness_4nbk9"

@@ -13,9 +13,9 @@ ignorado); se descargan en `data/raw/<fuente>/`.
 
 | Fuente (carpeta en `data/raw/`) | Rol | Clases que aporta |
 |---|---|---|
-| `bananaid` (solo *Banana Ripeness Classification Dataset*) | Calibración / entrenamiento | Inmaduro, Comestible, No comestible |
+| `bananaid` (solo *Banana Ripeness Classification Dataset*, sin Ambon ni Half_Ripe) | Calibración / entrenamiento | Inmaduro, Comestible, No comestible |
+| `fruit_ripeness_dataset` (Kaggle, `train` y `test`, solo fotos originales) | Calibración / entrenamiento | Comestible, No comestible |
 | `annotated_banana_ripeness_stage` (`BANANA_DATASET75`, las tres particiones juntas) | **Prueba externa principal** | Inmaduro, Comestible, No comestible |
-| `fruit_ripeness_dataset` (Kaggle, solo carpeta `test`) | Prueba externa complementaria | Comestible, No comestible |
 | `banana_ripeness_4nbk9` (`valid` + `test`, solo unripe y overripe) | Prueba externa complementaria | Inmaduro, No comestible (moho) |
 | `banana_ripeness_4nbk9` (ripe y rotten) | Subconjunto "difícil", se reporta aparte | Comestible, No comestible |
 
@@ -28,7 +28,7 @@ fuentes distintas a la calibración.
 | Fuente | Carpeta / etiqueta original | Clase del proyecto |
 |---|---|---|
 | bananaid | `Unripe` | Inmaduro |
-| bananaid | `Half_Ripe` | Inmaduro |
+| bananaid | `Half_Ripe` | *No se usa* |
 | bananaid | `Ripe` | Comestible |
 | bananaid | `Overripe` | No comestible |
 | annotated | id `0` (`unripe_*`) | Inmaduro |
@@ -43,7 +43,15 @@ fuentes distintas a la calibración.
 
 Decisiones del equipo:
 
-- `Half_Ripe` se clasifica como **Inmaduro**.
+- `Half_Ripe` **no se usa**: en la revisión visual muchas fotos son casi amarillas y otras
+  verdes, así que no encajan limpiamente en ninguna clase de un clasificador por color.
+- La variedad **Ambon** de bananaID **no se usa**: madura sin ponerse amarilla (sus 160
+  fotos `Ripe` son verdes), lo que contradice la premisa de clasificar por color.
+- **Kaggle completo va a calibración** (sus carpetas `train` y `test`), porque sus podridos sí
+  son oscuros y compensan que los `Overripe` de bananaID se vean poco dañados. En
+  consecuencia, el `test` de Kaggle ya **no** es prueba (regla 2: otra fuente).
+- En calibración se limita cada (clase, fuente) a 300 imágenes elegidas al azar con semilla
+  42, para que la proporción entre clases no pase de 2:1.
 - `Overripe` (bananaid y 4nbk9) se clasifica como **No comestible**. En 4nbk9 los
   nombres de archivo de esta clase contienen `mold` (moho).
 
@@ -70,7 +78,8 @@ que clasifican la variedad y no la madurez.
 
 ### Kaggle: Fruit Ripeness (leftin)
 
-- Uso: prueba externa (solo `dataset/test`, clases `freshbanana` y `rottenbanana`).
+- Uso: **calibración / entrenamiento** (`dataset/train` y `dataset/test`, clases
+  `freshbanana` y `rottenbanana`, solo fotos originales).
 - Licencia: **CC BY-SA 4.0** (las obras derivadas deben compartirse con la misma licencia).
 - Enlace: <https://www.kaggle.com/datasets/leftin/fruit-ripeness-unripe-ripe-and-rotten>
 - Autores / cita: leftin
@@ -79,18 +88,25 @@ que clasifican la variedad y no la madurez.
   mismas imágenes: se usa solo el nivel externo.
 - Naranjas y manzanas se ignoran.
 
-| Clase original | Imágenes en `test` |
-|---|---|
-| freshbanana | 1583|
-| rottenbanana | 2226 |
+| Clase original | Archivos en `train` | Originales en `train` | Archivos en `test` | Originales en `test` |
+|---|---|---|---|---|
+| freshbanana | 1581 | 169 | — | 49 |
+| rottenbanana | 2000 | 238 | 530 | 68 |
+
+"Originales" son los archivos `Screen Shot ...`; el resto son aumentaciones con prefijo
+`rotated_by_*`, `saltandpepper_*`, `translation_*` o `vertical_flip_*`, que se descartan.
+Ningún original de `train` se repite en `test`. La carpeta `unripe banana` (solo en `test`)
+son miniaturas de ~160x108 px y no se usa.
 
 Observaciones:
 
 - `freshbanana` son plátanos completamente amarillos (sin verdes ni podridos).
 - La mayoría de las fotos tienen fondo blanco; algunas traen fondo amarillo, rosa,
   flores rosas o superficie de madera.
-- `train` y `test` comparten imágenes rotadas. Por eso **solo se usa `test`** y `train`
-  queda fuera.
+- Las aumentaciones de `test` vienen de fotos originales de `train`; como se descartan todas
+  las aumentaciones, `train` y `test` se pueden usar juntas sin duplicados.
+- Trae racimos, plátanos pelados, rodajas y algunos fondos de madera o con flores: se
+  revisan a mano en las hojas de contacto.
 
 ### Roboflow: banana-ripeness-4nbk9
 
@@ -173,12 +189,16 @@ Observaciones:
 - Eliminar duplicados con hash perceptual comparando también las rotaciones, y en 4nbk9
   por identificador del nombre de archivo.
 - Revisión visual de las hojas de contacto antes de dar por buena una clase.
+- Detalle del script y de cada motivo de descarte: `docs/modulos/scripts.md`.
 
 ## Limitaciones conocidas
 
-- La prueba de Comestible usa plátanos uniformemente amarillos (Kaggle), así que es
-  probable que esa clase salga mejor de lo que saldría con plátanos con pecas.
-- Los verdes y los muy maduros tienen una sola fuente de calibración (bananaID).
+- Los verdes tienen una sola fuente de calibración (bananaID); Comestible y No comestible
+  tienen dos (bananaID y Kaggle).
+- Kaggle no aporta Inmaduro: hay que vigilar el "atajo de estilo" (fondo blanco y mayor
+  resolución en Comestible y No comestible) con la tabla de estilo de `data/review/resumen.md`.
+- Muchos `Overripe` de bananaID y Mendeley son amarillos con pocas manchas; es probable que
+  las reglas los llamen Comestible y bajen el recall de No comestible.
 - El sistema asume fondo controlado. En el subconjunto difícil de 4nbk9 se espera un
   desempeño menor, y se reporta por separado.
 - `Half_Ripe` clasificado como Inmaduro: no se revisó cuántas de esas fotos tienen un
