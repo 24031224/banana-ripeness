@@ -45,6 +45,7 @@ nav:
   - Inicio: index.md
   - Arquitectura y contrato: arquitectura.md
   - Configuración (umbrales): configuracion.md
+  - Datasets: datasets.md
   - Cómo contribuir: contribuir.md
   - Referencia de módulos:
       - common: modulos/common.md
