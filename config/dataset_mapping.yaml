@@ -1,0 +1,124 @@
+# Mapeo de datasets públicos → clases y roles del proyecto.
+#
+# Lo lee scripts/import_public_dataset.py. Aquí viven TODOS los valores del filtrado
+# (tamaños, fondo, duplicados): el script no tiene umbrales escritos en el código.
+# Fuentes, licencias y decisiones de mapeo: docs/datasets.md.
+#
+# Recordatorio OpenCV: H va de 0 a 179 (grados / 2); S y V van de 0 a 255.
+# En este archivo solo aparecen S y V (el fondo se juzga por saturación y brillo).
+#
+# Roles:
+#   calibracion     → data/train/<clase>/        (calibrar umbrales y entrenar el árbol)
+#   prueba          → data/test/<clase>/         (evaluación final; nunca se usa para ajustar)
+#   prueba_dificil  → data/test_dificil/<clase>/ (se reporta aparte: fondos y luz no controlados)
+
+version: 1
+
+salida:
+  carpetas:
+    calibracion: train
+    prueba: test
+    prueba_dificil: test_dificil
+  calidad_jpg: 95          # todas las imágenes se guardan como .jpg
+  max_lado_px: 1280        # se reduce si el lado mayor es más grande (las de Mendeley miden 3000x4000);
+                           # el pipeline las lleva a 640 px de ancho de todos modos
+
+filtros:
+  min_lado_px: 200         # lado menor mínimo de la imagen original
+  min_kb: 10               # tamaño mínimo del archivo original
+  # Nombres de archivo que se descartan (sin distinguir mayúsculas, estilo fnmatch).
+  # Las aumentaciones de Kaggle (rotated_by_, saltandpepper_, translation_, vertical_flip_)
+  # son copias de las fotos "Screen Shot ..." y en la carpeta test son la mayoría.
+  excluir_patrones:
+    - "aug_*"
+    - "* - copy*"
+    - "rotated_by_*"
+    - "saltandpepper_*"
+    - "translation_*"
+    - "vertical_flip_*"
+    - "horizontal_flip_*"
+  fondo:
+    franja_borde: 0.05             # fracción del lado menor que se mide en cada borde
+    lado_medicion_px: 600          # la imagen se reduce a este lado mayor antes de medir
+    relleno_negro_max: 12          # píxeles con B, G y R <= este valor son relleno de una
+                                   # rotación (esquinas negras de Roboflow) y no cuentan
+    relleno_fraccion_max: 0.50     # si el relleno supera esta fracción del borde, se descarta
+    tolerancia_color: 35           # distancia máxima (por canal BGR) al color mediano del borde
+    fraccion_uniforme_min: 0.75    # fracción del borde que debe parecerse al color mediano
+    s_max: 60                      # saturación máxima del color mediano (S, 0-255): blanco o gris
+    v_min: 120                     # brillo mínimo del color mediano (V, 0-255): fondo claro
+    roles: [calibracion, prueba]   # en prueba_dificil NO se exige fondo uniforme
+
+duplicados:
+  dhash_lado: 16           # hash de 16x16 = 256 bits (8x8 confunde plátanos distintos de bananaID)
+  distancia_max: 12        # bits distintos para considerar dos imágenes casi idénticas
+  comparar_rotaciones: true  # compara también giros de 90/180/270 y espejos
+
+balance:
+  semilla: 42
+  # Máximo de imágenes por (clase, fuente) en cada rol; null = sin recorte.
+  max_por_clase_fuente:
+    calibracion: null
+    prueba: null
+    prueba_dificil: null
+
+avisos:
+  min_por_clase:
+    calibracion: 60
+    prueba: 30
+  proporcion_max: 2.0      # clase más grande / clase más chica dentro de un rol
+
+revision:
+  miniatura_px: 128
+  columnas: 10
+  max_por_hoja: 200
+
+# Orden importa: las fuentes de calibración van primero para que, si una imagen de prueba
+# es casi idéntica a una de calibración, se descarte la de PRUEBA (evita fuga de datos).
+fuentes:
+  - nombre: bananaid
+    carpeta: "bananaid/Banana Ripeness Classification Dataset"
+    formato: carpetas
+    rol: calibracion
+    clases:
+      Unripe: inmaduro
+      Half_Ripe: inmaduro        # decisión del equipo (docs/datasets.md)
+      Ripe: comestible
+      Overripe: no_comestible    # decisión del equipo (docs/datasets.md)
+
+  - nombre: annotated
+    carpeta: "annotated_banana_ripeness_stage/BANANA_DATASET75"
+    formato: yolo                # images/<particion>/*.jpg + labels/<particion>/*.txt
+    rol: prueba
+    particiones: [train, val, test]
+    clases:
+      "0": inmaduro
+      "1": comestible
+      "2": no_comestible
+    excluir_patrones:
+      - "overripe_250.*"         # el nombre dice overripe pero la etiqueta es 1 (ripe)
+      - "overripe_251.*"
+      - "overripe_252.*"
+
+  - nombre: kaggle
+    carpeta: "fruit_ripeness_dataset/archive (1)/dataset/test"
+    formato: carpetas
+    rol: prueba
+    clases:
+      freshbanana: comestible
+      rottenbanana: no_comestible
+
+  - nombre: rf4nbk9
+    carpeta: "banana_ripeness_4nbk9"
+    formato: roboflow_csv        # <particion>/_classes.csv con columnas one-hot
+    rol: prueba
+    particiones: [valid, test]
+    # Todo lo anterior a "_jpg.rf." identifica la foto base; las demás son aumentaciones.
+    id_regex: "^(.+?)_(?:jpe?g|png)\\.rf\\."
+    filtros:
+      min_kb: 5                  # son 416x416 muy comprimidas (7-40 kB)
+    clases:
+      unripe: inmaduro
+      overripe: no_comestible    # moho
+      ripe: {clase: comestible, rol: prueba_dificil}
+      rotten: {clase: no_comestible, rol: prueba_dificil}
