@@ -333,6 +333,16 @@ def render_result(
 # ---------------------------------------------------------------------------
 # Sidebar (accesibilidad y ajuste avanzado) y entrada principal accesible
 # ---------------------------------------------------------------------------
+def _reset_thresholds(base: Thresholds) -> None:
+    """Restablece en ``session_state`` los valores calibrados del YAML."""
+    clf = base.classifier
+    st.session_state["slider_brown"] = clf.no_comestible_brown_ratio_min
+    st.session_state["slider_dark"] = clf.no_comestible_dark_ratio_min
+    st.session_state["slider_green"] = clf.inmaduro_green_ratio_min
+    st.session_state["slider_v_max"] = base.features.dark_spot_value_max
+    st.session_state["slider_area"] = base.segmentation.min_area_ratio
+
+
 def sidebar_settings(base: Thresholds) -> tuple[Thresholds, bool]:
     """Muestra opciones de accesibilidad y ajuste avanzado en la barra lateral.
 
@@ -358,19 +368,24 @@ def sidebar_settings(base: Thresholds) -> tuple[Thresholds, bool]:
             st.caption("Modifica los umbrales solo en memoria (no cambia el archivo oficial).")
             clf = base.classifier
 
-            if st.button("↺ Restablecer valores calibrados", width="stretch"):
-                st.session_state["slider_brown"] = clf.no_comestible_brown_ratio_min
-                st.session_state["slider_dark"] = clf.no_comestible_dark_ratio_min
-                st.session_state["slider_green"] = clf.inmaduro_green_ratio_min
-                st.session_state["slider_v_max"] = base.features.dark_spot_value_max
-                st.session_state["slider_area"] = base.segmentation.min_area_ratio
+            st.session_state.setdefault("slider_brown", clf.no_comestible_brown_ratio_min)
+            st.session_state.setdefault("slider_dark", clf.no_comestible_dark_ratio_min)
+            st.session_state.setdefault("slider_green", clf.inmaduro_green_ratio_min)
+            st.session_state.setdefault("slider_v_max", base.features.dark_spot_value_max)
+            st.session_state.setdefault("slider_area", base.segmentation.min_area_ratio)
+
+            st.button(
+                "↺ Restablecer valores calibrados",
+                width="stretch",
+                on_click=_reset_thresholds,
+                args=(base,),
+            )
 
             brown_min = st.slider(
                 "Mínimo marrón → No comestible",
                 0.0,
                 1.0,
-                clf.no_comestible_brown_ratio_min,
-                0.01,
+                step=0.01,
                 key="slider_brown",
                 help="Proporción mínima de color marrón para marcar No comestible.",
             )
@@ -378,8 +393,7 @@ def sidebar_settings(base: Thresholds) -> tuple[Thresholds, bool]:
                 "Mínimo manchas → No comestible",
                 0.0,
                 1.0,
-                clf.no_comestible_dark_ratio_min,
-                0.01,
+                step=0.01,
                 key="slider_dark",
                 help="Proporción mínima de manchas oscuras para marcar No comestible.",
             )
@@ -387,8 +401,7 @@ def sidebar_settings(base: Thresholds) -> tuple[Thresholds, bool]:
                 "Mínimo verde → Inmaduro",
                 0.0,
                 1.0,
-                clf.inmaduro_green_ratio_min,
-                0.01,
+                step=0.01,
                 key="slider_green",
                 help="Proporción mínima de verde para marcar Inmaduro.",
             )
@@ -396,8 +409,7 @@ def sidebar_settings(base: Thresholds) -> tuple[Thresholds, bool]:
                 "Brillo máximo (V) de mancha oscura",
                 0,
                 255,
-                base.features.dark_spot_value_max,
-                1,
+                step=1,
                 key="slider_v_max",
                 help="Píxeles con V menor a este valor cuentan como mancha oscura (0-255).",
             )
@@ -405,8 +417,7 @@ def sidebar_settings(base: Thresholds) -> tuple[Thresholds, bool]:
                 "Área mínima del plátano",
                 0.0,
                 0.5,
-                base.segmentation.min_area_ratio,
-                0.005,
+                step=0.005,
                 format="%.3f",
                 key="slider_area",
                 help="Fracción mínima de la imagen que debe ocupar el plátano.",
@@ -423,11 +434,22 @@ def sidebar_settings(base: Thresholds) -> tuple[Thresholds, bool]:
     return thresholds, high_contrast
 
 
+def _select_sample(filename: str) -> None:
+    """Guarda en ``session_state`` el ejemplo elegido."""
+    st.session_state["selected_sample"] = filename
+
+
+def _clear_sample() -> None:
+    """Limpia el ejemplo seleccionado."""
+    st.session_state.pop("selected_sample", None)
+
+
 def main_image_input() -> BGRImage | None:
     """Renderiza el selector de imagen directamente en el área principal.
 
-    Permite elegir ejemplos rápidos en 1 clic, subir un archivo o usar la cámara,
-    evitando esconder la entrada principal en la barra lateral.
+    Usa un selector de modo accesible con teclado (``st.radio``) para que cada
+    fuente (ejemplos rápidos, subir foto o cámara) sea independiente y no se
+    bloquee entre sí.
 
     Returns:
         Imagen BGR decodificada o ``None`` si aún no se selecciona ninguna.
@@ -437,12 +459,45 @@ def main_image_input() -> BGRImage | None:
     """
     sample_files = sorted(p for p in _SAMPLES_DIR.glob("*") if p.suffix.lower() in _IMAGE_SUFFIXES)
 
-    tab_upload, tab_samples, tab_camera = st.tabs(
-        ["📁 Subir foto", "🍌 Ejemplos rápidos", "📷 Cámara"]
+    mode = st.radio(
+        "¿Cómo quieres ingresar la imagen?",
+        ["🍌 Ejemplos rápidos", "📁 Subir foto", "📷 Cámara"],
+        horizontal=True,
+        key="input_mode",
     )
 
     image_bytes: bytes | None = None
-    with tab_upload:
+    if mode == "🍌 Ejemplos rápidos":
+        if not sample_files:
+            st.info("No hay imágenes de ejemplo disponibles en `data/samples/`.")
+        else:
+            st.write("Haz clic en un ejemplo para analizarlo de inmediato:")
+            cols = st.columns(len(sample_files))
+            for col, sample_path in zip(cols, sample_files, strict=True):
+                label = _SAMPLE_LABELS.get(sample_path.name, sample_path.name)
+                col.button(
+                    label,
+                    key=f"btn_{sample_path.name}",
+                    width="stretch",
+                    on_click=_select_sample,
+                    args=(sample_path.name,),
+                )
+
+            selected_name = st.session_state.get("selected_sample")
+            if selected_name:
+                col_info, col_clear = st.columns([4, 1])
+                col_info.caption(f"Ejemplo activo: `{selected_name}`")
+                col_clear.button(
+                    "✕ Quitar",
+                    key="clear_sample",
+                    width="stretch",
+                    on_click=_clear_sample,
+                )
+                sample_file = _SAMPLES_DIR / str(selected_name)
+                if sample_file.exists():
+                    image_bytes = sample_file.read_bytes()
+
+    elif mode == "📁 Subir foto":
         uploaded = st.file_uploader(
             "Selecciona o arrastra una fotografía de un plátano",
             type=[s.lstrip(".") for s in sorted(_IMAGE_SUFFIXES)],
@@ -453,37 +508,12 @@ def main_image_input() -> BGRImage | None:
         if uploaded is not None:
             image_bytes = uploaded.getvalue()
 
-    with tab_samples:
-        if not sample_files:
-            st.info("No hay imágenes de ejemplo disponibles en `data/samples/`.")
-        else:
-            st.write("Haz clic en un botón para analizar un ejemplo de inmediato:")
-            cols = st.columns(len(sample_files))
-            for col, sample_path in zip(cols, sample_files, strict=True):
-                label = _SAMPLE_LABELS.get(sample_path.name, sample_path.name)
-                if col.button(label, key=f"btn_{sample_path.name}", width="stretch"):
-                    st.session_state["selected_sample"] = sample_path.name
-
-            selected_name = st.session_state.get("selected_sample")
-            if selected_name:
-                col_info, col_clear = st.columns([4, 1])
-                col_info.caption(f"Ejemplo activo: `{selected_name}`")
-                if col_clear.button("✕ Quitar", key="clear_sample", width="stretch"):
-                    st.session_state.pop("selected_sample", None)
-                    selected_name = None
-            if (
-                image_bytes is None
-                and selected_name
-                and (_SAMPLES_DIR / str(selected_name)).exists()
-            ):
-                image_bytes = (_SAMPLES_DIR / str(selected_name)).read_bytes()
-
-    with tab_camera:
+    else:
         camera = st.camera_input(
             "Toma una foto del plátano sobre un fondo liso y con buena luz",
             help="Permite el acceso a la cámara en tu navegador si deseas capturar en vivo.",
         )
-        if camera is not None and image_bytes is None:
+        if camera is not None:
             image_bytes = camera.getvalue()
 
     if image_bytes is None:
@@ -531,7 +561,7 @@ def main() -> None:
     image = main_image_input()
     if image is None:
         st.info(
-            "Elige una pestaña arriba (**Subir foto**, **Ejemplos rápidos** o **Cámara**) "
+            "Haz clic en uno de los **Ejemplos rápidos** o cambia a **Subir foto** / **Cámara** "
             "para analizar un plátano."
         )
         return
