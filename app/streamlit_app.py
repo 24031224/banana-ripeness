@@ -1,13 +1,13 @@
-"""Interfaz web de demostración: sube una foto y obtén la madurez del plátano.
+"""Interfaz web accesible de demostración: sube o captura una foto y obtén la madurez.
 
 Ejecutar con::
 
     streamlit run app/streamlit_app.py
 
 La app solo orquesta la interfaz: todo el procesamiento y la clasificación los hace
-:class:`banana.pipeline.BananaPipeline`. Los sliders de "Avanzado" sobrescriben en
-memoria copias de los umbrales (``dataclasses.replace``) que se pasan al pipeline;
-el YAML nunca se modifica.
+:class:`banana.pipeline.BananaPipeline`. Los controles avanzados de la barra lateral
+sobrescriben en memoria copias de los umbrales (``dataclasses.replace``) que se pasan
+al pipeline; el YAML nunca se modifica.
 """
 
 from __future__ import annotations
@@ -25,26 +25,43 @@ from banana.config import Thresholds
 from banana.pipeline import BananaPipeline
 
 # ---------------------------------------------------------------------------
-# Constantes
+# Constantes visuales (colores con contraste WCAG AA >= 4.5:1)
 # ---------------------------------------------------------------------------
 _APP_DIR: Final[Path] = Path(__file__).resolve().parent
 _SAMPLES_DIR: Final[Path] = _APP_DIR.parent / "data" / "samples"
 _IMAGE_SUFFIXES: Final[frozenset[str]] = frozenset({".jpg", ".jpeg", ".png", ".bmp", ".webp"})
-_NO_SELECTION: Final[str] = "— Seleccionar —"
 
 _CONTOUR_COLOR_BGR: Final[tuple[int, int, int]] = (255, 0, 255)  # magenta (BGR)
-_CONTOUR_THICKNESS: Final[int] = 2
+_CONTOUR_THICKNESS: Final[int] = 3
 
-_LABEL_COLORS: Final[dict[Ripeness, str]] = {
-    Ripeness.INMADURO: "#2ECC40",
-    Ripeness.COMESTIBLE: "#FFDC00",
-    Ripeness.NO_COMESTIBLE: "#FF4136",
+_VERDICT_STYLES: Final[dict[Ripeness, dict[str, str]]] = {
+    Ripeness.INMADURO: {
+        "emoji": "🟢",
+        "fg": "#0F5132",
+        "bg": "#D1E7DD",
+        "border": "#198754",
+        "summary": "Aún está verde. Conviene esperar a que madure antes de consumirlo.",
+    },
+    Ripeness.COMESTIBLE: {
+        "emoji": "🟡",
+        "fg": "#664D03",
+        "bg": "#FFF3CD",
+        "border": "#CC9A06",
+        "summary": "En buen estado y listo para consumir.",
+    },
+    Ripeness.NO_COMESTIBLE: {
+        "emoji": "🔴",
+        "fg": "#842029",
+        "bg": "#F8D7DA",
+        "border": "#DC3545",
+        "summary": "Presenta exceso de oxidación o manchas oscuras. No recomendado para consumo.",
+    },
 }
 
-_LABEL_EMOJIS: Final[dict[Ripeness, str]] = {
-    Ripeness.INMADURO: "🟢",
-    Ripeness.COMESTIBLE: "🟡",
-    Ripeness.NO_COMESTIBLE: "🔴",
+_SAMPLE_LABELS: Final[dict[str, str]] = {
+    "inmaduro_01.jpg": "🟢 Ejemplo: Inmaduro",
+    "comestible_01.jpg": "🟡 Ejemplo: Comestible",
+    "no_comestible_01.jpg": "🔴 Ejemplo: No comestible",
 }
 
 
@@ -110,10 +127,34 @@ def _apply_overrides(
 
 
 # ---------------------------------------------------------------------------
-# Helpers de visualización
+# Helpers de visualización y accesibilidad
 # ---------------------------------------------------------------------------
+def _inject_accessible_css(high_contrast: bool) -> None:
+    """Inyecta estilos de legibilidad, foco visible y soporte de alto contraste."""
+    base_font = "1.1rem" if high_contrast else "1rem"
+    img_border = "3px solid #111111" if high_contrast else "1px solid rgba(128,128,128,0.35)"
+    st.markdown(
+        f"""
+        <style>
+        html, body, [class*="st-"] {{
+            font-size: {base_font};
+        }}
+        [data-testid="stImage"] img {{
+            border-radius: 10px;
+            border: {img_border};
+        }}
+        button:focus-visible, [tabindex]:focus-visible, input:focus-visible {{
+            outline: 3px solid #0B5ED7 !important;
+            outline-offset: 2px !important;
+        }}
+        </style>
+        """,
+        unsafe_allow_html=True,
+    )
+
+
 def _bgr_to_rgb(image: BGRImage) -> np.ndarray:
-    """Convierte BGR a RGB para Streamlit.
+    """Convierte BGR a RGB para mostrar en Streamlit.
 
     Args:
         image: Imagen BGR.
@@ -146,30 +187,34 @@ def _draw_mask_contour(bgr: BGRImage, mask: Mask) -> np.ndarray:
     return _bgr_to_rgb(canvas)
 
 
-def _ratio_bar(name: str, ratio: float, bar_color: str, border: str = "none") -> None:
-    """Dibuja una barra horizontal de porcentaje.
+def _ratio_bar(name: str, ratio: float, bar_color: str, high_contrast: bool) -> None:
+    """Dibuja una barra de porcentaje accesible con ``role="progressbar"``.
 
     Args:
-        name: Texto de la etiqueta (con emoji).
+        name: Nombre legible de la característica.
         ratio: Proporción en [0, 1].
-        bar_color: Color CSS de la barra.
-        border: Borde CSS opcional de la barra.
+        bar_color: Color CSS de la barra con contraste suficiente sobre el riel.
+        high_contrast: Si es ``True``, refuerza bordes y tamaño del texto.
 
     Examples:
-        >>> _ratio_bar("🟢 Verde", 0.8, "#2ECC40")
+        >>> _ratio_bar("Verde", 0.8, "#198754", False)
     """
-    pct = ratio * 100
+    pct = min(max(ratio * 100.0, 0.0), 100.0)
+    track_bg = "#FFFFFF" if high_contrast else "#E9ECEF"
+    track_border = "2px solid #111111" if high_contrast else "1px solid #ADB5BD"
     st.markdown(
         f"""
-        <div style="margin-bottom: 0.5rem;">
-            <div style="display: flex; justify-content: space-between; font-size: 0.9rem;">
+        <div style="margin-bottom: 0.7rem;" role="group" aria-label="{name}: {pct:.1f}%">
+            <div style="display: flex; justify-content: space-between; font-weight: 600;
+                margin-bottom: 0.2rem;">
                 <span>{name}</span>
-                <span><b>{pct:.1f}%</b></span>
+                <span>{pct:.1f}%</span>
             </div>
-            <div style="background: #333; border-radius: 6px; overflow: hidden; height: 22px;">
-                <div style="width: {pct:.1f}%; background: {bar_color}; height: 100%;
-                    border-radius: 6px 0 0 6px; border: {border};
-                    transition: width 0.4s ease;"></div>
+            <div role="progressbar" aria-label="{name}" aria-valuemin="0" aria-valuemax="100"
+                aria-valuenow="{pct:.1f}"
+                style="background: {track_bg}; border: {track_border}; border-radius: 8px;
+                overflow: hidden; height: 24px;">
+                <div style="width: {pct:.1f}%; background: {bar_color}; height: 100%;"></div>
             </div>
         </div>
         """,
@@ -177,136 +222,184 @@ def _ratio_bar(name: str, ratio: float, bar_color: str, border: str = "none") ->
     )
 
 
+def _human_rules_summary(result: PipelineResult, thresholds: Thresholds) -> list[str]:
+    """Traduce las características frente a los umbrales a frases en lenguaje claro."""
+    f = result.verdict.features
+    c = thresholds.classifier
+    return [
+        f"**Marrón detectado:** {f.brown_ratio:.1%} "
+        f"(límite para *No comestible*: {c.no_comestible_brown_ratio_min:.0%})",
+        f"**Manchas oscuras (`V < {thresholds.features.dark_spot_value_max}`):** "
+        f"{f.dark_spot_ratio:.1%} (límite para *No comestible*: "
+        f"{c.no_comestible_dark_ratio_min:.0%})",
+        f"**Verde detectado:** {f.green_ratio:.1%} "
+        f"(límite para *Inmaduro*: {c.inmaduro_green_ratio_min:.0%})",
+        f"**Amarillo detectado:** {f.yellow_ratio:.1%}",
+    ]
+
+
 # ---------------------------------------------------------------------------
 # Renderizado principal
 # ---------------------------------------------------------------------------
-def render_result(result: PipelineResult) -> None:
-    """Dibuja el veredicto, imágenes, barras de color y reglas disparadas.
+def render_result(
+    result: PipelineResult, thresholds: Thresholds, *, high_contrast: bool = False
+) -> None:
+    """Dibuja el veredicto accesible, imágenes, barras de color y explicación clara.
 
     Args:
         result: Resultado completo del pipeline.
+        thresholds: Umbrales aplicados para explicar los límites al usuario.
+        high_contrast: Activa bordes y tipografía reforzada.
 
     Examples:
-        >>> render_result(pipeline.run(img))
+        >>> render_result(pipeline.run(img), thresholds)
     """
     verdict = result.verdict
     features = verdict.features
-    color = _LABEL_COLORS[verdict.label]
-    emoji = _LABEL_EMOJIS[verdict.label]
+    style = _VERDICT_STYLES[verdict.label]
+    border_width = "8px" if high_contrast else "6px"
 
     st.markdown(
         f"""
-        <div style="text-align: center; padding: 1.2rem 0 0.6rem 0;">
-            <span style="font-size: 3rem;">{emoji}</span>
-            <h1 style="color: {color}; margin: 0.2rem 0 0; font-size: 2.6rem;
-                text-shadow: 1px 1px 4px rgba(0,0,0,0.3);">{verdict.label.value}</h1>
-            <p style="color: #888; font-size: 1rem; margin-top: 0.3rem;">
-                Confianza: {verdict.confidence:.0%}</p>
+        <div role="status" aria-live="polite"
+            style="background: {style["bg"]}; color: {style["fg"]};
+            border: 2px solid {style["border"]};
+            border-left: {border_width} solid {style["border"]};
+            border-radius: 12px; padding: 1.1rem 1.4rem; margin: 0.8rem 0 1.2rem 0;">
+            <div style="display: flex; align-items: center; gap: 0.8rem; flex-wrap: wrap;">
+                <span style="font-size: 2.4rem;" aria-hidden="true">{style["emoji"]}</span>
+                <div>
+                    <h2 style="margin: 0; color: {style["fg"]}; font-size: 1.9rem;">
+                        Resultado: {verdict.label.value}
+                    </h2>
+                    <p style="margin: 0.15rem 0 0; font-weight: 700; font-size: 1.05rem;">
+                        Confianza estimada: {verdict.confidence:.0%}
+                    </p>
+                </div>
+            </div>
+            <p style="margin: 0.7rem 0 0; font-size: 1.05rem; color: {style["fg"]};">
+                {style["summary"]}
+            </p>
         </div>
         """,
         unsafe_allow_html=True,
     )
 
     bgr = result.preprocessed.bgr
+    area_pct = result.segmentation.area_ratio * 100.0
     col_orig, col_mask = st.columns(2)
     with col_orig:
-        st.image(_bgr_to_rgb(bgr), caption="Imagen original", width="stretch")
+        st.image(
+            _bgr_to_rgb(bgr),
+            caption="Imagen analizada (balanceada y redimensionada)",
+            width="stretch",
+        )
     with col_mask:
         st.image(
             _draw_mask_contour(bgr, result.segmentation.mask),
-            caption="Máscara (contorno)",
+            caption=f"Región del plátano detectada ({area_pct:.1f}% de la imagen)",
             width="stretch",
         )
 
-    st.markdown("#### 🎨 Distribución de color en el plátano")
-    _ratio_bar("🟢 Verde", features.green_ratio, "#2ECC40")
-    _ratio_bar("🟡 Amarillo", features.yellow_ratio, "#FFDC00")
-    _ratio_bar("🟤 Marrón", features.brown_ratio, "#8B4513")
-    _ratio_bar("⚪ Otros", features.other_ratio, "#9E9E9E")
+    st.subheader("🎨 Colores y manchas detectadas en el plátano")
+    col_a, col_b = st.columns(2)
+    with col_a:
+        _ratio_bar("🟢 Verde (inmaduro)", features.green_ratio, "#198754", high_contrast)
+        _ratio_bar("🟡 Amarillo (maduro)", features.yellow_ratio, "#CC9A06", high_contrast)
+        _ratio_bar("🟤 Marrón (oxidado)", features.brown_ratio, "#795548", high_contrast)
+    with col_b:
+        _ratio_bar(
+            "⚫ Manchas oscuras",
+            features.dark_spot_ratio,
+            "#212529",
+            high_contrast,
+        )
+        _ratio_bar("⚪ Otros tonos / reflejos", features.other_ratio, "#6C757D", high_contrast)
 
-    with st.expander("❓ ¿Por qué?"):
-        st.markdown("**Reglas disparadas:**")
+    with st.expander("❓ ¿Por qué dio este resultado? (Explicación detallada)", expanded=True):
+        st.markdown("**Resumen frente a los límites configurados:**")
+        for line in _human_rules_summary(result, thresholds):
+            st.markdown(f"- {line}")
+        st.markdown("**Reglas evaluadas por el clasificador:**")
         for reason in verdict.reasons:
             st.markdown(f"- `{reason}`")
-        st.markdown("---")
-        st.markdown(
-            "ℹ️ El clasificador evalúa reglas en orden de prioridad: "
-            "primero comprueba si el plátano es **No comestible** (exceso de marrón "
-            "o manchas oscuras), luego si es **Inmaduro** (predominio de verde). "
-            "Si ninguna regla aplica, se clasifica como **Comestible**."
+        st.info(
+            "El clasificador evalúa en orden de seguridad: primero comprueba si es "
+            "**No comestible** (por marrón o manchas oscuras), luego si es **Inmaduro** "
+            "(predominio de verde) y, si ninguna aplica, lo clasifica como **Comestible**."
         )
 
 
 # ---------------------------------------------------------------------------
-# Sidebar: entrada de imagen + sliders avanzados
+# Sidebar (accesibilidad y ajuste avanzado) y entrada principal accesible
 # ---------------------------------------------------------------------------
-def sidebar_input(base: Thresholds) -> tuple[BGRImage | None, Thresholds]:
-    """Muestra el sidebar con entrada de imagen y sliders de umbrales.
+def sidebar_settings(base: Thresholds) -> tuple[Thresholds, bool]:
+    """Muestra opciones de accesibilidad y ajuste avanzado en la barra lateral.
 
     Args:
-        base: Umbrales por defecto (se usan como valores iniciales de los sliders).
+        base: Umbrales por defecto del archivo YAML.
 
     Returns:
-        Tupla ``(imagen_bgr_o_None, umbrales_con_overrides)``.
+        Tupla ``(umbrales_con_overrides, modo_alto_contraste)``.
 
     Examples:
-        >>> image, thresholds = sidebar_input(_load_default_thresholds())
+        >>> thresholds, high_contrast = sidebar_settings(_load_default_thresholds())
     """
     with st.sidebar:
-        st.markdown("## 🍌 Entrada")
-        uploaded = st.file_uploader(
-            "Sube una imagen",
-            type=[s.lstrip(".") for s in sorted(_IMAGE_SUFFIXES)],
-            help="Arrastra una foto de un plátano aquí",
+        st.header("♿ Accesibilidad")
+        high_contrast = st.toggle(
+            "Texto grande y alto contraste",
+            value=False,
+            help="Aumenta el tamaño de letra y refuerza bordes para facilitar la lectura.",
         )
-        camera = st.camera_input("O toma una foto con la cámara")
         st.markdown("---")
 
-        sample_files = sorted(
-            p for p in _SAMPLES_DIR.glob("*") if p.suffix.lower() in _IMAGE_SUFFIXES
-        )
-        choice = _NO_SELECTION
-        if sample_files:
-            st.markdown("#### 📂 Imágenes de ejemplo")
-            choice = st.selectbox(
-                "Elige una muestra", [_NO_SELECTION] + [p.name for p in sample_files], index=0
-            )
-        st.markdown("---")
-
-        with st.expander("⚙️ Avanzado"):
-            st.caption("Sobrescribe en memoria los umbrales del YAML (no se guardan).")
+        with st.expander("⚙️ Ajuste de umbrales (Avanzado)"):
+            st.caption("Modifica los umbrales solo en memoria (no cambia el archivo oficial).")
             clf = base.classifier
+
+            if st.button("↺ Restablecer valores calibrados", width="stretch"):
+                st.session_state["slider_brown"] = clf.no_comestible_brown_ratio_min
+                st.session_state["slider_dark"] = clf.no_comestible_dark_ratio_min
+                st.session_state["slider_green"] = clf.inmaduro_green_ratio_min
+                st.session_state["slider_v_max"] = base.features.dark_spot_value_max
+                st.session_state["slider_area"] = base.segmentation.min_area_ratio
+
             brown_min = st.slider(
-                "Umbral marrón → No comestible",
+                "Mínimo marrón → No comestible",
                 0.0,
                 1.0,
                 clf.no_comestible_brown_ratio_min,
                 0.01,
-                help="brown_ratio mínimo para clasificar como No comestible",
+                key="slider_brown",
+                help="Proporción mínima de color marrón para marcar No comestible.",
             )
             dark_min = st.slider(
-                "Umbral manchas → No comestible",
+                "Mínimo manchas → No comestible",
                 0.0,
                 1.0,
                 clf.no_comestible_dark_ratio_min,
                 0.01,
-                help="dark_spot_ratio mínimo para No comestible",
+                key="slider_dark",
+                help="Proporción mínima de manchas oscuras para marcar No comestible.",
             )
             green_min = st.slider(
-                "Umbral verde → Inmaduro",
+                "Mínimo verde → Inmaduro",
                 0.0,
                 1.0,
                 clf.inmaduro_green_ratio_min,
                 0.01,
-                help="green_ratio mínimo para clasificar como Inmaduro",
+                key="slider_green",
+                help="Proporción mínima de verde para marcar Inmaduro.",
             )
             dark_value_max = st.slider(
-                "V máximo para manchas oscuras",
+                "Brillo máximo (V) de mancha oscura",
                 0,
                 255,
                 base.features.dark_spot_value_max,
                 1,
-                help="Píxeles con V < este valor cuentan como mancha (0-255)",
+                key="slider_v_max",
+                help="Píxeles con V menor a este valor cuentan como mancha oscura (0-255).",
             )
             min_area = st.slider(
                 "Área mínima del plátano",
@@ -315,7 +408,8 @@ def sidebar_input(base: Thresholds) -> tuple[BGRImage | None, Thresholds]:
                 base.segmentation.min_area_ratio,
                 0.005,
                 format="%.3f",
-                help="Fracción mínima de la imagen que debe ocupar el plátano",
+                key="slider_area",
+                help="Fracción mínima de la imagen que debe ocupar el plátano.",
             )
 
     thresholds = _apply_overrides(
@@ -326,24 +420,80 @@ def sidebar_input(base: Thresholds) -> tuple[BGRImage | None, Thresholds]:
         dark_value_max=dark_value_max,
         min_area_ratio=min_area,
     )
+    return thresholds, high_contrast
 
-    # Prioridad: subida > cámara > ejemplo
+
+def main_image_input() -> BGRImage | None:
+    """Renderiza el selector de imagen directamente en el área principal.
+
+    Permite elegir ejemplos rápidos en 1 clic, subir un archivo o usar la cámara,
+    evitando esconder la entrada principal en la barra lateral.
+
+    Returns:
+        Imagen BGR decodificada o ``None`` si aún no se selecciona ninguna.
+
+    Examples:
+        >>> img = main_image_input()
+    """
+    sample_files = sorted(p for p in _SAMPLES_DIR.glob("*") if p.suffix.lower() in _IMAGE_SUFFIXES)
+
+    tab_upload, tab_samples, tab_camera = st.tabs(
+        ["📁 Subir foto", "🍌 Ejemplos rápidos", "📷 Cámara"]
+    )
+
     image_bytes: bytes | None = None
-    if uploaded is not None:
-        image_bytes = uploaded.getvalue()
-    elif camera is not None:
-        image_bytes = camera.getvalue()
-    elif choice != _NO_SELECTION and (_SAMPLES_DIR / choice).exists():
-        image_bytes = (_SAMPLES_DIR / choice).read_bytes()
+    with tab_upload:
+        uploaded = st.file_uploader(
+            "Selecciona o arrastra una fotografía de un plátano",
+            type=[s.lstrip(".") for s in sorted(_IMAGE_SUFFIXES)],
+            help=(
+                "Funciona mejor sobre un fondo blanco o gris liso y sin manos u objetos alrededor."
+            ),
+        )
+        if uploaded is not None:
+            image_bytes = uploaded.getvalue()
+
+    with tab_samples:
+        if not sample_files:
+            st.info("No hay imágenes de ejemplo disponibles en `data/samples/`.")
+        else:
+            st.write("Haz clic en un botón para analizar un ejemplo de inmediato:")
+            cols = st.columns(len(sample_files))
+            for col, sample_path in zip(cols, sample_files, strict=True):
+                label = _SAMPLE_LABELS.get(sample_path.name, sample_path.name)
+                if col.button(label, key=f"btn_{sample_path.name}", width="stretch"):
+                    st.session_state["selected_sample"] = sample_path.name
+
+            selected_name = st.session_state.get("selected_sample")
+            if selected_name:
+                col_info, col_clear = st.columns([4, 1])
+                col_info.caption(f"Ejemplo activo: `{selected_name}`")
+                if col_clear.button("✕ Quitar", key="clear_sample", width="stretch"):
+                    st.session_state.pop("selected_sample", None)
+                    selected_name = None
+            if (
+                image_bytes is None
+                and selected_name
+                and (_SAMPLES_DIR / str(selected_name)).exists()
+            ):
+                image_bytes = (_SAMPLES_DIR / str(selected_name)).read_bytes()
+
+    with tab_camera:
+        camera = st.camera_input(
+            "Toma una foto del plátano sobre un fondo liso y con buena luz",
+            help="Permite el acceso a la cámara en tu navegador si deseas capturar en vivo.",
+        )
+        if camera is not None and image_bytes is None:
+            image_bytes = camera.getvalue()
 
     if image_bytes is None:
-        return None, thresholds
+        return None
 
     decoded = cv2.imdecode(np.frombuffer(image_bytes, dtype=np.uint8), cv2.IMREAD_COLOR)
     if decoded is None:
-        st.sidebar.error("⚠️ No se pudo decodificar la imagen.")
-        return None, thresholds
-    return decoded, thresholds
+        st.error("⚠️ No se pudo leer la imagen. Prueba con un archivo JPG o PNG válido.")
+        return None
+    return decoded
 
 
 # ---------------------------------------------------------------------------
@@ -352,25 +502,22 @@ def sidebar_input(base: Thresholds) -> tuple[BGRImage | None, Thresholds]:
 def main() -> None:
     """Punto de entrada de la app: configura la página y orquesta la interacción.
 
-    Los errores del dominio (``BananaError``) se muestran con ``st.error``.
+    Los errores del dominio (``BananaError``) se muestran con mensajes claros.
 
     Examples:
         >>> main()
     """
-    st.set_page_config(page_title="🍌 Clasificador de Plátanos", page_icon="🍌", layout="wide")
-    st.markdown(
-        """
-        <style>
-        [data-testid="stImage"] img {
-            border-radius: 8px;
-            border: 1px solid rgba(128,128,128,0.25);
-        }
-        </style>
-        """,
-        unsafe_allow_html=True,
+    st.set_page_config(
+        page_title="🍌 Clasificador de Plátanos",
+        page_icon="🍌",
+        layout="wide",
+        initial_sidebar_state="collapsed",
     )
     st.title("🍌 Clasificador de Madurez de Plátanos")
-    st.caption("Visión por computadora clásica · OpenCV + reglas HSV")
+    st.caption(
+        "Visión por computadora clásica (OpenCV + reglas HSV) · "
+        "Consejo: usa fondo blanco o gris liso y buena luz."
+    )
 
     try:
         base = _load_default_thresholds()
@@ -378,11 +525,14 @@ def main() -> None:
         st.error(f"⚠️ No se pudo cargar la configuración: {exc}")
         return
 
-    image, thresholds = sidebar_input(base)
+    thresholds, high_contrast = sidebar_settings(base)
+    _inject_accessible_css(high_contrast)
+
+    image = main_image_input()
     if image is None:
         st.info(
-            "👈 Sube una imagen, toma una foto o elige un ejemplo desde la barra lateral "
-            "para comenzar el análisis."
+            "Elige una pestaña arriba (**Subir foto**, **Ejemplos rápidos** o **Cámara**) "
+            "para analizar un plátano."
         )
         return
 
@@ -393,7 +543,7 @@ def main() -> None:
         st.image(_bgr_to_rgb(image), caption="Imagen proporcionada", width="stretch")
         return
 
-    render_result(result)
+    render_result(result, thresholds, high_contrast=high_contrast)
 
 
 if __name__ == "__main__":
