@@ -1,0 +1,13 @@
+|--- pct_verde <= 0.41
+|   |--- pct_amarillo <= 0.62
+|   |   |--- pct_marron <= 0.18
+|   |   |   |--- class: comestible
+|   |   |--- pct_marron >  0.18
+|   |   |   |--- class: no_comestible
+|   |--- pct_amarillo >  0.62
+|   |   |--- pct_verde <= 0.00
+|   |   |   |--- class: comestible
+|   |   |--- pct_verde >  0.00
+|   |   |   |--- class: comestible
+|--- pct_verde >  0.41
+|   |--- class: inmaduro
