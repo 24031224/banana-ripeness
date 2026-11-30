@@ -1,0 +1,4 @@
+clase,precision,recall,f1,support
+inmaduro,1.0000,0.8819,0.9373,288
+comestible,0.9032,0.5283,0.6667,265
+no_comestible,0.6178,0.9449,0.7471,272

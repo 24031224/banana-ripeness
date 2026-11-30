@@ -7,9 +7,8 @@
 #   Para convertir un tono de una herramienta en grados: H_opencv = H_grados / 2.
 #   S y V van de 0 a 255.
 #
-# Los valores actuales son ESTIMACIONES INICIALES. Recalibrar con:
-#   python scripts/calibrate.py --dataset data/raw
-# y registrar el cambio en el commit (p. ej. "feat(config): recalibra brown_ratio con 120 fotos").
+# Valores calibrados sobre data/train (1,275 imágenes) con scripts/calibrate.py y
+# scripts/tune_thresholds.py (CV-5: F1 macro 0.901, recall no_comestible 0.902).
 
 version: 1
 
@@ -20,9 +19,9 @@ preprocess:
 
 segmentation:
   # Debe cubrir la cáscara verde, amarilla Y café (H 0-179).
-  # V mínimo bajo para no perder plátanos muy maduros/oscuros.
+  # V mínimo en 15 y H mínimo en 0 para no perder plátanos muy maduros/oscuros.
   banana_hsv:
-    lower: [5, 40, 30]
+    lower: [0, 35, 15]
     upper: [90, 255, 255]
   morph_kernel: 7            # impar
   morph_iterations: 2
@@ -30,21 +29,21 @@ segmentation:
 
 features:
   hue_bins: 18               # 18 cubetas de 10 unidades sobre H 0-179
-  green:                     # ~70°-170° reales → 35-85 en OpenCV
-    lower: [36, 40, 40]
+  green:                     # ~58°-170° reales → 29-85 en OpenCV (mediana train H=33)
+    lower: [29, 40, 40]
     upper: [85, 255, 255]
-  yellow:                    # ~40°-70° reales → 20-35 en OpenCV
-    lower: [20, 60, 100]
-    upper: [35, 255, 255]
-  brown:                     # tonos naranja-rojizos con poco brillo
-    lower: [5, 40, 30]
-    upper: [20, 255, 150]
+  yellow:                    # ~40°-56° reales → 20-28 en OpenCV (mediana train H=23, V=202)
+    lower: [20, 55, 105]
+    upper: [28, 255, 255]
+  brown:                     # tonos rojizo-anaranjados (H 0-20) con V <= 175
+    lower: [0, 40, 15]
+    upper: [20, 255, 175]
   dark_spot_value_max: 60    # V < 60 cuenta como mancha oscura
 
 classifier:
   # Regla 1 (prioridad alta): No comestible si se cumple cualquiera
-  no_comestible_brown_ratio_min: 0.40
-  no_comestible_dark_ratio_min: 0.25
+  no_comestible_brown_ratio_min: 0.20
+  no_comestible_dark_ratio_min: 0.28
   # Regla 2: Inmaduro
-  inmaduro_green_ratio_min: 0.35
+  inmaduro_green_ratio_min: 0.42
   # Si ninguna regla aplica → Comestible

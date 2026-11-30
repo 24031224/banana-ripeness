@@ -31,9 +31,9 @@ Errores: `ClassifierError` (hereda de `BananaError`) si el CSV es inválido.
 `Verdict.reasons` lista las reglas con valor y umbral:
 
 - No comestible / Inmaduro: las condiciones que **se cumplieron**,
-  p. ej. `("brown_ratio=0.52 >= 0.40",)`.
+  p. ej. `("brown_ratio=0.52 >= 0.20",)`.
 - Comestible: como se asigna por descarte, se listan las tres condiciones que
-  **no** se cumplieron, p. ej. `("brown_ratio=0.10 < 0.40", ...)`.
+  **no** se cumplieron, p. ej. `("brown_ratio=0.10 < 0.20", ...)`.
 
 ### Confianza
 
@@ -54,17 +54,24 @@ confianza es la **media geométrica** de las tres distancias:
 La media geométrica sube cuando cualquiera de las tres se aleja de su umbral y cae
 a 0 si alguna toca el suyo (en ese punto el plátano ya cambiaría de clase).
 
-**Ejemplo** (verde 0 %, amarillo 63 %, marrón 22 %, manchas 2 %; umbrales 0.40,
-0.25 y 0.35):
+**Ejemplo** con los umbrales calibrados (marrón 0.20, manchas 0.28, verde 0.42) para un
+plátano con verde 0 %, amarillo 70 %, marrón 8 % y manchas 3 %:
 
 | Regla | Valor | Umbral | Distancia |
 |---|---|---|---|
-| marrón | 0.22 | 0.40 | (0.40 − 0.22) / 0.40 = 0.45 |
-| manchas | 0.02 | 0.25 | (0.25 − 0.02) / 0.25 = 0.92 |
-| verde | 0.00 | 0.35 | (0.35 − 0.00) / 0.35 = 1.00 |
+| marrón | 0.08 | 0.20 | (0.20 − 0.08) / 0.20 = 0.60 |
+| manchas | 0.03 | 0.28 | (0.28 − 0.03) / 0.28 ≈ 0.89 |
+| verde | 0.00 | 0.42 | (0.42 − 0.00) / 0.42 = 1.00 |
 
-Confianza = (0.45 · 0.92 · 1.00)^(1/3) ≈ **0.75**. Con la fórmula anterior
-(`min` de márgenes normalizados por `max(t, 1 − t)`) daba 0.30.
+Confianza = (0.60 · 0.89 · 1.00)^(1/3) ≈ **0.81**. Con la fórmula anterior
+(`min` de márgenes normalizados por `max(t, 1 − t)`) un plátano claramente comestible llegó
+a recibir solo ≈ 0.30 de confianza, por eso se cambió.
+
+!!! note "Los umbrales cambiaron al calibrar"
+    Antes de calibrar los umbrales eran 0.40 (marrón), 0.25 (manchas) y 0.35 (verde). Con el
+    umbral de marrón actual (0.20), un plátano con 22 % de marrón ya se clasifica como
+    **No comestible**. Los valores vigentes están en [Configuración](../configuracion.md) y el
+    proceso de ajuste en [Metodología](../metodologia.md).
 
 `margin_confidence` (margen simétrico respecto al umbral) se conserva como utilidad
 pública, pero `classify_rules` ya no la usa.
