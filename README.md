@@ -119,6 +119,18 @@ data/samples/        muestras pequeñas versionadas (train/test están ignorados
 
 ---
 
+## Documentación
+
+La documentación completa (MkDocs) se genera con `mkdocs serve` y está en [`docs/`](docs):
+
+- [Manual de usuario](docs/usuario.md) de la aplicación.
+- [Datasets](docs/datasets.md): fuentes, licencias, filtrado y mapeo de clases.
+- [Metodología](docs/metodologia.md): calibración, ajuste de umbrales y validación.
+- [Resultados](docs/resultados.md): métricas, comparación reglas contra árbol, errores y limitaciones.
+- [Arquitectura](docs/arquitectura.md), [configuración](docs/configuracion.md) y referencia de módulos generada desde los docstrings.
+
+---
+
 ## Contribuir y créditos
 
 Consulta [CLAUDE.md](CLAUDE.md) y [docs/arquitectura.md](docs/arquitectura.md) para las reglas de código, type hints y formato de commits (`feat(modulo): descripción`).

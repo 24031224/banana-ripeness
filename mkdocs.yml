@@ -43,6 +43,16 @@ markdown_extensions:
 
 nav:
   - Inicio: index.md
+  - Manual de usuario: usuario.md
+  - Datasets: datasets.md
+  - Metodología: metodologia.md
+  - Resultados:
+      - Resumen y análisis: resultados.md
+      - Reglas manuales: results/reporte_reglas.md
+      - Árbol de decisión: results/reporte_arbol.md
+      - Comparación reglas contra árbol: results/comparacion.md
+      - Importancia de características: results/importancia_caracteristicas.md
+      - Ajuste de umbrales (CV-5): results/tuning.md
   - Arquitectura y contrato: arquitectura.md
   - Configuración (umbrales): configuracion.md
   - Cómo contribuir: contribuir.md
