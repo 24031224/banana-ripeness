@@ -1,0 +1,55 @@
+# Propuesta de umbrales generada por scripts/tune_thresholds.py (CV-5 sobre train).
+# Revisa este archivo y copia al config/thresholds.yaml lo que acuerde el equipo.
+
+version: 1
+preprocess:
+  target_width: 640
+  blur_kernel: 5
+  white_balance: gray_world
+segmentation:
+  banana_hsv:
+    lower:
+    - 0
+    - 35
+    - 15
+    upper:
+    - 90
+    - 255
+    - 255
+  morph_kernel: 7
+  morph_iterations: 2
+  min_area_ratio: 0.02
+features:
+  hue_bins: 18
+  green:
+    lower:
+    - 29
+    - 40
+    - 40
+    upper:
+    - 85
+    - 255
+    - 255
+  yellow:
+    lower:
+    - 20
+    - 55
+    - 105
+    upper:
+    - 28
+    - 255
+    - 255
+  brown:
+    lower:
+    - 0
+    - 40
+    - 15
+    upper:
+    - 20
+    - 255
+    - 175
+  dark_spot_value_max: 60
+classifier:
+  no_comestible_brown_ratio_min: 0.2
+  no_comestible_dark_ratio_min: 0.28
+  inmaduro_green_ratio_min: 0.42

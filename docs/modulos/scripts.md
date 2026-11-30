@@ -71,3 +71,9 @@ en `FeatureSet` (no porcentajes 0-100). En el HSV de OpenCV, H va de 0 a 179.
 ::: extract_dataset
 
 ::: train_tree
+
+::: calibrate
+
+::: tune_thresholds
+
+::: evaluate
